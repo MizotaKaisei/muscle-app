@@ -75,6 +75,7 @@ export default function IronLogPage() {
   const [customExercises, setCustomExercises] = useState<ExerciseItem[]>([]);
   const [selectedPart, setSelectedPart] = useState<"すべて" | BodyPart>("すべて");
   const [selectedExercise, setSelectedExercise] = useState<string>("ベンチプレス");
+  const [todayStr, setTodayStr] = useState<string>("");
 
   const [weight, setWeight] = useState<number>(60);
   const [reps, setReps] = useState<number>(10);
@@ -92,6 +93,8 @@ export default function IronLogPage() {
   const audioCtxRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
+    setTodayStr(getTodayStr());
+
     try {
       const savedRecords = localStorage.getItem(STORAGE_KEYS.RECORDS);
       if (savedRecords) {
@@ -253,6 +256,7 @@ export default function IronLogPage() {
   const handleAddSet = () => {
     if (weight <= 0 || reps <= 0) return;
 
+    const currentDate = todayStr || getTodayStr();
     const est1RM = calc1RM(weight, reps);
     const newRecord: WorkoutSet = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -262,7 +266,7 @@ export default function IronLogPage() {
       reps,
       estimated1RM: est1RM,
       timestamp: Date.now(),
-      dateStr: getTodayStr(),
+      dateStr: currentDate,
     };
 
     const updated = [...records, newRecord];
@@ -303,8 +307,8 @@ export default function IronLogPage() {
     setIsAddingExercise(false);
   };
 
-  const todayStr = getTodayStr();
   const todayRecords = useMemo(() => {
+    if (!todayStr) return [];
     return records
       .filter((r) => r.dateStr === todayStr)
       .sort((a, b) => b.timestamp - a.timestamp);
@@ -315,6 +319,7 @@ export default function IronLogPage() {
   }, [todayRecords]);
 
   const previousVolume = useMemo(() => {
+    if (!todayStr) return 0;
     const pastDates = Array.from(
       new Set(records.filter((r) => r.dateStr < todayStr).map((r) => r.dateStr))
     ).sort();
