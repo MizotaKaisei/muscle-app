@@ -462,4 +462,327 @@ export default function IronLogPage() {
 
           <select
             value={selectedExercise}
-            onChange={(e) => setSelectedExercise(e.
+            onChange={(e) => setSelectedExercise(e.target.value)}
+            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-3 text-base font-bold text-white focus:outline-none focus:border-emerald-500"
+          >
+            {filteredExercises.map((item) => (
+              <option key={item.name} value={item.name}>
+                [{item.part}] {item.name}
+              </option>
+            ))}
+          </select>
+
+          <div className="flex items-center justify-between text-xs pt-1">
+            <span className="text-slate-400">
+              歴代ベスト推定1RM:{" "}
+              <strong className="text-emerald-400 text-sm">{best1RM > 0 ? `${best1RM} kg` : "未記録"}</strong>
+            </span>
+            <span className="text-slate-500">累計 {exerciseRecords.length} セット</span>
+          </div>
+        </section>
+
+        {/* 次回目標重量・回数の自動サジェストカード */}
+        {nextTargetSuggestion && (
+          <section className="bg-gradient-to-br from-emerald-950/70 via-slate-900 to-slate-900 border border-emerald-500/40 rounded-2xl p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-300 bg-emerald-500/20 px-2.5 py-0.5 rounded-full">
+                NEXT TARGET｜{nextTargetSuggestion.badge}
+              </span>
+              <span className="text-[11px] text-slate-400">
+                達成時1RM: <strong className="text-white">{nextTargetSuggestion.expected1RM}kg</strong>
+              </span>
+            </div>
+
+            <div className="flex items-baseline justify-between pt-0.5">
+              <div>
+                <div className="text-xl font-black text-white tracking-tight">
+                  {nextTargetSuggestion.headline}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  {nextTargetSuggestion.referenceText}
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setWeight(nextTargetSuggestion.recommendedWeight);
+                  setReps(nextTargetSuggestion.recommendedReps);
+                }}
+                className="px-3 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-extrabold hover:bg-emerald-400 active:scale-95 transition shrink-0"
+              >
+                目標をセット
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed bg-slate-950/60 rounded-lg px-3 py-2 border border-slate-800/80">
+              {nextTargetSuggestion.reason}
+            </p>
+          </section>
+        )}
+
+        {/* 重量・回数入力＆セット記録 */}
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+          {/* 重量 */}
+          <div className="space-y-1.5">
+            <div className="flex justify-between items-center">
+              <label className="text-xs font-semibold text-slate-400">重量 (kg)</label>
+              <div className="flex gap-1.5">
+                {[-5, -2.5, +2.5, +5].map((delta) => (
+                  <button
+                    key={delta}
+                    onClick={() => setWeight((w) => Math.max(0, Math.round((w + delta) * 10) / 10))}
+                    className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200"
+                  >
+                    {delta > 0 ? `+${delta}` : delta}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.5"
+              value={weight}
+              onChange={(e) => setWeight(parseFloat(e.target.value) || 0)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-2xl font-extrabold text-center text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          {/* 回数 */}
+          <div className="space-y-1.5">
+            <div className="flex justify-between items-center">
+              <label className="text-xs font-semibold text-slate-400">回数 (reps)</label>
+              <div className="flex gap-1.5">
+                {[-2, -1, +1, +2].map((delta) => (
+                  <button
+                    key={delta}
+                    onClick={() => setReps((r) => Math.max(1, r + delta))}
+                    className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200"
+                  >
+                    {delta > 0 ? `+${delta}` : delta}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <input
+              type="number"
+              inputMode="numeric"
+              value={reps}
+              onChange={(e) => setReps(parseInt(e.target.value, 10) || 0)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-2xl font-extrabold text-center text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          {/* 推定1RMリアルタイムプレビュー */}
+          <div className="bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 flex items-center justify-between">
+            <span className="text-xs text-slate-400">今回の推定1RM</span>
+            <div className="flex items-center gap-2">
+              <span className="text-lg font-extrabold text-white">{currentEst1RM} kg</span>
+              {isNewPR && (
+                <span className="px-2 py-0.5 text-[10px] font-black bg-amber-400 text-slate-950 rounded-full animate-pulse">
+                  NEW PR!
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* インターバルタイマー設定＆記録ボタン */}
+          <div className="space-y-2 pt-1">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-400">インターバル自動タイマー</span>
+              <button
+                onClick={() => setAutoTimer(!autoTimer)}
+                className={`px-2.5 py-1 rounded-full font-bold text-[11px] ${
+                  autoTimer ? "bg-emerald-500/20 text-emerald-400" : "bg-slate-800 text-slate-400"
+                }`}
+              >
+                {autoTimer ? "自動ON" : "自動OFF"}
+              </button>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {[60, 90, 120, 180].map((sec) => (
+                <button
+                  key={sec}
+                  onClick={() => setTimerPreset(sec)}
+                  className={`py-1.5 rounded-lg text-xs font-bold border ${
+                    timerPreset === sec
+                      ? "bg-slate-800 border-emerald-500 text-emerald-400"
+                      : "bg-slate-950 border-slate-800 text-slate-400"
+                  }`}
+                >
+                  {sec}秒
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            onClick={handleAddSet}
+            className="w-full py-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-black text-base tracking-wide shadow-lg shadow-emerald-500/20 transition"
+          >
+            セットを記録する
+          </button>
+        </section>
+
+        {/* インターバルタイマー表示 */}
+        {(isTimerRunning || timeLeft > 0) && (
+          <section className="bg-slate-900 border border-emerald-500/50 rounded-2xl p-4 flex items-center justify-between">
+            <div>
+              <div className="text-xs text-emerald-400 font-bold">REST TIMER</div>
+              <div className="text-3xl font-black tabular-nums text-white mt-0.5">
+                {formatSeconds(timeLeft)}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setTimeLeft((t) => Math.max(0, t - 15))}
+                className="px-2.5 py-2 rounded-lg bg-slate-800 text-xs font-bold text-slate-200"
+              >
+                -15s
+              </button>
+              <button
+                onClick={() => setTimeLeft((t) => t + 15)}
+                className="px-2.5 py-2 rounded-lg bg-slate-800 text-xs font-bold text-slate-200"
+              >
+                +15s
+              </button>
+              <button
+                onClick={() => {
+                  setIsTimerRunning(false);
+                  setTimeLeft(0);
+                }}
+                className="px-3 py-2 rounded-lg bg-rose-500/20 text-rose-400 text-xs font-bold"
+              >
+                停止
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* 成長グラフ（SVG） */}
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold text-slate-300">成長推移 ({selectedExercise})</h2>
+            <div className="flex bg-slate-950 rounded-lg p-0.5 border border-slate-800">
+              <button
+                onClick={() => setChartMetric("1rm")}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${
+                  chartMetric === "1rm" ? "bg-emerald-500 text-slate-950" : "text-slate-400"
+                }`}
+              >
+                推定1RM
+              </button>
+              <button
+                onClick={() => setChartMetric("weight")}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${
+                  chartMetric === "weight" ? "bg-emerald-500 text-slate-950" : "text-slate-400"
+                }`}
+              >
+                最大重量
+              </button>
+            </div>
+          </div>
+
+          {chartData.length < 2 ? (
+            <div className="h-32 flex items-center justify-center text-xs text-slate-500 bg-slate-950 rounded-xl border border-slate-800/60">
+              2日以上の記録がたまると成長グラフが表示されます
+            </div>
+          ) : (
+            <div className="bg-slate-950 rounded-xl p-3 border border-slate-800/60">
+              <svg viewBox="0 0 320 120" className="w-full h-32 overflow-visible">
+                {(() => {
+                  const vals = chartData.map((d) => d.value);
+                  const minVal = Math.min(...vals) * 0.95;
+                  const maxVal = Math.max(...vals) * 1.03;
+                  const range = maxVal - minVal || 1;
+
+                  const points = chartData.map((d, idx) => {
+                    const x = 24 + (idx / (chartData.length - 1)) * 272;
+                    const y = 95 - ((d.value - minVal) / range) * 70;
+                    return { x, y, ...d };
+                  });
+
+                  const polylineStr = points.map((p) => `${p.x},${p.y}`).join(" ");
+
+                  return (
+                    <>
+                      <polyline
+                        fill="none"
+                        stroke="#10b981"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        points={polylineStr}
+                      />
+                      {points.map((p, i) => (
+                        <g key={i}>
+                          <circle cx={p.x} cy={p.y} r="4" fill="#10b981" />
+                          <text
+                            x={p.x}
+                            y={p.y - 8}
+                            textAnchor="middle"
+                            fill="#e2e8f0"
+                            fontSize="9"
+                            fontWeight="bold"
+                          >
+                            {p.value}
+                          </text>
+                          <text x={p.x} y="114" textAnchor="middle" fill="#64748b" fontSize="8">
+                            {p.date}
+                          </text>
+                        </g>
+                      ))}
+                    </>
+                  );
+                })()}
+              </svg>
+            </div>
+          )}
+        </section>
+
+        {/* 本日のセット履歴 */}
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold text-slate-300">本日のセット履歴 ({todayRecords.length}セット)</h2>
+            <span className="text-[11px] text-slate-500">{todayStr}</span>
+          </div>
+
+          {todayRecords.length === 0 ? (
+            <p className="text-xs text-slate-500 text-center py-4">まだ本日の記録はありません</p>
+          ) : (
+            <div className="space-y-2">
+              {todayRecords.map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between"
+                >
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      {item.part && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-emerald-400">
+                          {item.part}
+                        </span>
+                      )}
+                      <span className="text-xs font-bold text-slate-200">{item.exercise}</span>
+                    </div>
+                    <div className="text-sm font-extrabold text-white mt-0.5">
+                      {item.weight} kg × {item.reps} 回{" "}
+                      <span className="text-xs font-normal text-emerald-400 ml-1">
+                        (1RM: {item.estimated1RM}kg)
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => handleDeleteSet(item.id)}
+                    className="text-xs text-slate-500 hover:text-rose-400 px-2 py-1"
+                  >
+                    削除
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </main>
+  );
+}
