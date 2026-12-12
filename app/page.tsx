@@ -107,6 +107,7 @@ export default function IronLogPage() {
   const [shareData, setShareData] = useState<ShareCardData | null>(null);
   const [sharePreviewUrl, setSharePreviewUrl] = useState<string>("");
   const [shareStatusMsg, setShareStatusMsg] = useState<string>("");
+  const [isImageSaved, setIsImageSaved] = useState<boolean>(false);
 
   useEffect(() => {
     setTodayStr(getTodayStr());
@@ -355,36 +356,39 @@ export default function IronLogPage() {
     if (!shareData) {
       setSharePreviewUrl("");
       setShareStatusMsg("");
+      setIsImageSaved(false);
       return;
     }
     const url = renderShareCardImage(shareData);
     setSharePreviewUrl(url);
+    setIsImageSaved(false);
   }, [shareData, renderShareCardImage]);
 
-  // OS標準シェア（Instagram/X対応）またはPNGダウンロード実行
-  const handleShareOrDownload = async () => {
+  // 画像保存＋キャプション自動コピー（Instagramストーリー導線）
+  const handleSaveForInstagram = async () => {
     if (!sharePreviewUrl || !shareData) return;
 
     const shareText = shareData.isNewPR
       ? `【自己ベスト更新！】${shareData.exercise} ${shareData.weight}kg×${shareData.reps}回（推定1RM: ${shareData.estimated1RM}kg）達成！ #IRONLOG #筋トレ`
       : `${shareData.exercise} ${shareData.weight}kg×${shareData.reps}回（推定1RM: ${shareData.estimated1RM}kg）を記録！ #IRONLOG #筋トレ`;
 
-    // 投稿用キャプションを事前にクリップボードへコピー
+    // 投稿文を自動コピー
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard) {
         await navigator.clipboard.writeText(shareText);
       }
     } catch {
-      // クリップボード非対応時は無視
+      // ignore
     }
+
+    const fileName = `iron-log-${shareData.dateStr}.png`;
 
     try {
       const res = await fetch(sharePreviewUrl);
       const blob = await res.blob();
-      const fileName = `iron-log-${shareData.dateStr}.png`;
       const file = new File([blob], fileName, { type: "image/png" });
 
-      // iOSのInstagram等を共有メニューに表示させるため、files単体で渡す
+      // iOSの「画像を保存」を含む共有シート、またはAndroidのアプリ共有を開く
       if (
         typeof navigator !== "undefined" &&
         "share" in navigator &&
@@ -394,21 +398,28 @@ export default function IronLogPage() {
         await navigator.share({
           files: [file],
         });
-        setShareStatusMsg("投稿用テキストもコピーしました！そのまま貼り付けできます");
+        setIsImageSaved(true);
+        setShareStatusMsg("「画像を保存」を選んだら、下のボタンからInstagramを開けます！");
         return;
       }
-
-      // フォールバック：画像として直接保存
-      const link = document.createElement("a");
-      link.href = sharePreviewUrl;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setShareStatusMsg("画像を端末に保存＆投稿文をコピーしました！");
     } catch {
-      setShareStatusMsg("画像を長押しして保存することもできます");
+      // キャンセル時や非対応時は下のaタグダウンロードへ
     }
+
+    // PC・非対応ブラウザ向け直接ダウンロード
+    const link = document.createElement("a");
+    link.href = sharePreviewUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setIsImageSaved(true);
+    setShareStatusMsg("画像を保存＆投稿文をコピーしました！Instagramで貼り付けできます");
+  };
+
+  // Instagramアプリ（ストーリーカメラ）を起動
+  const handleOpenInstagram = () => {
+    window.location.href = "instagram://story-camera";
   };
 
   const playBeep = () => {
@@ -490,7 +501,6 @@ export default function IronLogPage() {
       startTimer(timerPreset);
     }
 
-    // 自己ベスト（PR）更新時は自動でシェアカードモーダルを表示
     if (achievedNewPR) {
       setShareData({
         exercise: selectedExercise,
@@ -1045,13 +1055,13 @@ export default function IronLogPage() {
       {/* SNSシェアカード モーダル */}
       {shareData && (
         <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-sm w-full p-4 space-y-4 shadow-2xl">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-sm w-full p-4 space-y-3.5 shadow-2xl">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-black text-emerald-400">
                   {shareData.isNewPR ? "自己ベスト達成カード" : "トレーニング記録カード"}
                 </h3>
-                <p className="text-[11px] text-slate-400">Instagramストーリー / X 用画像</p>
+                <p className="text-[11px] text-slate-400">①画像を保存 → ②Instagramストーリーに貼付</p>
               </div>
               <button
                 onClick={() => setShareData(null)}
@@ -1066,7 +1076,7 @@ export default function IronLogPage() {
                 <img
                   src={sharePreviewUrl}
                   alt="IRON LOG Share Card"
-                  className="w-full h-auto max-h-[50vh] object-contain mx-auto"
+                  className="w-full h-auto max-h-[46vh] object-contain mx-auto"
                 />
               </div>
             )}
@@ -1077,10 +1087,20 @@ export default function IronLogPage() {
 
             <div className="space-y-2">
               <button
-                onClick={handleShareOrDownload}
+                onClick={handleSaveForInstagram}
                 className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm tracking-wide shadow-lg shadow-emerald-500/20 transition"
               >
-                Instagram / SNSへ画像をシェア
+                ① 画像を保存（＆キャプションコピー）
+              </button>
+              <button
+                onClick={handleOpenInstagram}
+                className={`w-full py-3 rounded-xl font-bold text-xs transition ${
+                  isImageSaved
+                    ? "bg-gradient-to-r from-purple-600 via-pink-600 to-amber-500 text-white shadow-lg"
+                    : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                }`}
+              >
+                ② Instagramストーリーを開いて画像を貼る
               </button>
               <a
                 href={`https://x.com/intent/tweet?text=${encodeURIComponent(
@@ -1090,7 +1110,7 @@ export default function IronLogPage() {
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="block w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs text-center transition"
+                className="block w-full py-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-slate-300 font-bold text-xs text-center transition"
               >
                 X (Twitter) で記録をポストする
               </a>
