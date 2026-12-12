@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 
 type BodyPart = "胸" | "背中" | "脚" | "肩" | "腕" | "体幹";
 
@@ -29,6 +29,17 @@ interface TargetSuggestion {
   headline: string;
   reason: string;
   expected1RM: number;
+}
+
+interface ShareCardData {
+  exercise: string;
+  part: BodyPart;
+  weight: number;
+  reps: number;
+  estimated1RM: number;
+  previousBest1RM: number;
+  dateStr: string;
+  isNewPR: boolean;
 }
 
 const DEFAULT_EXERCISES: ExerciseItem[] = [
@@ -91,6 +102,11 @@ export default function IronLogPage() {
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
   const [autoTimer, setAutoTimer] = useState<boolean>(true);
   const audioCtxRef = useRef<AudioContext | null>(null);
+
+  // SNSシェアカードモーダル状態
+  const [shareData, setShareData] = useState<ShareCardData | null>(null);
+  const [sharePreviewUrl, setSharePreviewUrl] = useState<string>("");
+  const [shareStatusMsg, setShareStatusMsg] = useState<string>("");
 
   useEffect(() => {
     setTodayStr(getTodayStr());
@@ -201,6 +217,192 @@ export default function IronLogPage() {
     }
   }, [selectedExercise, exerciseRecords]);
 
+  // Canvasで高画質シェアカード（1080x1350）を生成
+  const renderShareCardImage = useCallback((data: ShareCardData): string => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1350;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return "";
+
+    // 背景グラデーション
+    const bgGrad = ctx.createLinearGradient(0, 0, 1080, 1350);
+    bgGrad.addColorStop(0, "#020617");
+    bgGrad.addColorStop(0.55, "#0f172a");
+    bgGrad.addColorStop(1, data.isNewPR ? "#064e3b" : "#0f172a");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, 1080, 1350);
+
+    // 装飾グリッドライン
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.06)";
+    ctx.lineWidth = 2;
+    for (let x = 90; x < 1080; x += 90) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, 1350);
+      ctx.stroke();
+    }
+    for (let y = 90; y < 1350; y += 90) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(1080, y);
+      ctx.stroke();
+    }
+
+    // 外枠フレーム
+    ctx.strokeStyle = data.isNewPR ? "rgba(16, 185, 129, 0.55)" : "rgba(71, 85, 105, 0.5)";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.roundRect(48, 48, 984, 1254, 48);
+    ctx.stroke();
+
+    // 上部ブランドロゴ＆日付
+    ctx.fillStyle = "#10b981";
+    ctx.font = "900 42px sans-serif";
+    ctx.fillText("IRON LOG", 104, 145);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "600 32px sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText(data.dateStr, 976, 145);
+    ctx.textAlign = "left";
+
+    // PRバッジ
+    const badgeText = data.isNewPR ? "NEW PERSONAL RECORD" : "WORKOUT LOG";
+    ctx.fillStyle = data.isNewPR ? "rgba(16, 185, 129, 0.2)" : "rgba(51, 65, 85, 0.5)";
+    ctx.beginPath();
+    ctx.roundRect(104, 210, data.isNewPR ? 490 : 330, 62, 31);
+    ctx.fill();
+
+    ctx.fillStyle = data.isNewPR ? "#34d399" : "#cbd5e1";
+    ctx.font = "800 28px sans-serif";
+    ctx.fillText(badgeText, 134, 251);
+
+    // 部位タグ
+    ctx.fillStyle = "#1e293b";
+    ctx.beginPath();
+    ctx.roundRect(104, 330, 140, 54, 16);
+    ctx.fill();
+    ctx.fillStyle = "#10b981";
+    ctx.font = "800 30px sans-serif";
+    ctx.fillText(`# ${data.part}`, 130, 368);
+
+    // 種目名
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 68px sans-serif";
+    const displayTitle =
+      data.exercise.length > 13 ? `${data.exercise.slice(0, 13)}…` : data.exercise;
+    ctx.fillText(displayTitle, 104, 475);
+
+    // メイン数値ボックス（重量 × 回数）
+    ctx.fillStyle = "rgba(2, 6, 23, 0.72)";
+    ctx.beginPath();
+    ctx.roundRect(104, 540, 872, 260, 36);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(51, 65, 85, 0.8)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "700 30px sans-serif";
+    ctx.fillText("LIFTED WEIGHT × REPS", 152, 608);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 108px sans-serif";
+    ctx.fillText(`${data.weight}kg × ${data.reps}`, 152, 735);
+
+    // 推定1RMボックス
+    ctx.fillStyle = data.isNewPR ? "rgba(16, 185, 129, 0.14)" : "rgba(15, 23, 42, 0.9)";
+    ctx.beginPath();
+    ctx.roundRect(104, 840, 872, 240, 36);
+    ctx.fill();
+    ctx.strokeStyle = data.isNewPR ? "#10b981" : "rgba(51, 65, 85, 0.8)";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.fillStyle = "#34d399";
+    ctx.font = "800 30px sans-serif";
+    ctx.fillText("ESTIMATED 1RM (推定最大挙上重量)", 152, 908);
+
+    ctx.fillStyle = "#10b981";
+    ctx.font = "900 104px sans-serif";
+    ctx.fillText(`${data.estimated1RM} kg`, 152, 1022);
+
+    if (data.isNewPR && data.previousBest1RM > 0) {
+      const diff = Math.round((data.estimated1RM - data.previousBest1RM) * 10) / 10;
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "900 38px sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText(`+${diff} kg UP!`, 928, 1012);
+      ctx.textAlign = "left";
+    }
+
+    // フッター（アプリ宣伝導線）
+    ctx.fillStyle = "#64748b";
+    ctx.font = "600 28px sans-serif";
+    ctx.fillText("漸進性過負荷＆1RM管理アプリ", 104, 1215);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "800 28px sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText("#IRONLOG #筋トレ記録", 976, 1215);
+    ctx.textAlign = "left";
+
+    return canvas.toDataURL("image/png");
+  }, []);
+
+  useEffect(() => {
+    if (!shareData) {
+      setSharePreviewUrl("");
+      setShareStatusMsg("");
+      return;
+    }
+    const url = renderShareCardImage(shareData);
+    setSharePreviewUrl(url);
+  }, [shareData, renderShareCardImage]);
+
+  // OS標準シェアまたはPNGダウンロード実行
+  const handleShareOrDownload = async () => {
+    if (!sharePreviewUrl || !shareData) return;
+
+    try {
+      const res = await fetch(sharePreviewUrl);
+      const blob = await res.blob();
+      const fileName = `iron-log-${shareData.dateStr}.png`;
+      const file = new File([blob], fileName, { type: "image/png" });
+
+      const shareText = shareData.isNewPR
+        ? `【自己ベスト更新！】${shareData.exercise} ${shareData.weight}kg×${shareData.reps}回（推定1RM: ${shareData.estimated1RM}kg）達成！ #IRONLOG #筋トレ`
+        : `${shareData.exercise} ${shareData.weight}kg×${shareData.reps}回（推定1RM: ${shareData.estimated1RM}kg）を記録！ #IRONLOG #筋トレ`;
+
+      if (
+        typeof navigator !== "undefined" &&
+        "share" in navigator &&
+        "canShare" in navigator &&
+        navigator.canShare({ files: [file] })
+      ) {
+        await navigator.share({
+          files: [file],
+          title: "IRON LOG 記録シェア",
+          text: shareText,
+        });
+        setShareStatusMsg("共有メニューを開きました");
+        return;
+      }
+
+      // フォールバック：画像として直接保存
+      const link = document.createElement("a");
+      link.href = sharePreviewUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setShareStatusMsg("画像を端末に保存しました！");
+    } catch {
+      setShareStatusMsg("画像を長押しして保存することもできます");
+    }
+  };
+
   const playBeep = () => {
     try {
       const AudioContextClass =
@@ -258,6 +460,9 @@ export default function IronLogPage() {
 
     const currentDate = todayStr || getTodayStr();
     const est1RM = calc1RM(weight, reps);
+    const prevBest = best1RM;
+    const achievedNewPR = est1RM > prevBest;
+
     const newRecord: WorkoutSet = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       exercise: selectedExercise,
@@ -275,6 +480,20 @@ export default function IronLogPage() {
 
     if (autoTimer) {
       startTimer(timerPreset);
+    }
+
+    // 自己ベスト（PR）更新時は自動でシェアカードモーダルを表示
+    if (achievedNewPR) {
+      setShareData({
+        exercise: selectedExercise,
+        part: currentExercisePart,
+        weight,
+        reps,
+        estimated1RM: est1RM,
+        previousBest1RM: prevBest,
+        dateStr: currentDate,
+        isNewPR: true,
+      });
     }
   };
 
@@ -470,7 +689,30 @@ export default function IronLogPage() {
               歴代ベスト推定1RM:{" "}
               <strong className="text-emerald-400 text-sm">{best1RM > 0 ? `${best1RM} kg` : "未記録"}</strong>
             </span>
-            <span className="text-slate-500">累計 {exerciseRecords.length} セット</span>
+            {exerciseRecords.length > 0 ? (
+              <button
+                onClick={() => {
+                  const bestSet = exerciseRecords.reduce((best, cur) =>
+                    cur.estimated1RM > best.estimated1RM ? cur : best
+                  );
+                  setShareData({
+                    exercise: selectedExercise,
+                    part: currentExercisePart,
+                    weight: bestSet.weight,
+                    reps: bestSet.reps,
+                    estimated1RM: bestSet.estimated1RM,
+                    previousBest1RM: 0,
+                    dateStr: bestSet.dateStr,
+                    isNewPR: true,
+                  });
+                }}
+                className="text-[11px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 rounded-lg hover:bg-emerald-500/20"
+              >
+                PRカードをシェア
+              </button>
+            ) : (
+              <span className="text-slate-500">累計 0 セット</span>
+            )}
           </div>
         </section>
 
@@ -760,18 +1002,82 @@ export default function IronLogPage() {
                       </span>
                     </div>
                   </div>
-                  <button
-                    onClick={() => handleDeleteSet(item.id)}
-                    className="text-xs text-slate-500 hover:text-rose-400 px-2 py-1"
-                  >
-                    削除
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() =>
+                        setShareData({
+                          exercise: item.exercise,
+                          part: item.part || "胸",
+                          weight: item.weight,
+                          reps: item.reps,
+                          estimated1RM: item.estimated1RM,
+                          previousBest1RM: 0,
+                          dateStr: item.dateStr,
+                          isNewPR: false,
+                        })
+                      }
+                      className="text-xs text-emerald-400 hover:text-emerald-300 px-2 py-1 font-semibold"
+                    >
+                      画像
+                    </button>
+                    <button
+                      onClick={() => handleDeleteSet(item.id)}
+                      className="text-xs text-slate-500 hover:text-rose-400 px-2 py-1"
+                    >
+                      削除
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
           )}
         </section>
       </div>
+
+      {/* SNSシェアカード モーダル */}
+      {shareData && (
+        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-sm w-full p-4 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black text-emerald-400">
+                  {shareData.isNewPR ? "自己ベスト達成カード" : "トレーニング記録カード"}
+                </h3>
+                <p className="text-[11px] text-slate-400">X / Instagramストーリー用画像</p>
+              </div>
+              <button
+                onClick={() => setShareData(null)}
+                className="text-xs font-bold text-slate-400 hover:text-white bg-slate-800 px-3 py-1.5 rounded-full"
+              >
+                閉じる
+              </button>
+            </div>
+
+            {sharePreviewUrl && (
+              <div className="rounded-2xl overflow-hidden border border-slate-800 bg-slate-950">
+                <img
+                  src={sharePreviewUrl}
+                  alt="IRON LOG Share Card"
+                  className="w-full h-auto max-h-[52vh] object-contain mx-auto"
+                />
+              </div>
+            )}
+
+            {shareStatusMsg && (
+              <p className="text-center text-xs font-semibold text-emerald-400">{shareStatusMsg}</p>
+            )}
+
+            <div className="space-y-2">
+              <button
+                onClick={handleShareOrDownload}
+                className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm tracking-wide shadow-lg shadow-emerald-500/20 transition"
+              >
+                SNSにシェア / 画像を保存する
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
