@@ -361,9 +361,22 @@ export default function IronLogPage() {
     setSharePreviewUrl(url);
   }, [shareData, renderShareCardImage]);
 
-  // OS標準シェアまたはPNGダウンロード実行
+  // OS標準シェア（Instagram/X対応）またはPNGダウンロード実行
   const handleShareOrDownload = async () => {
     if (!sharePreviewUrl || !shareData) return;
+
+    const shareText = shareData.isNewPR
+      ? `【自己ベスト更新！】${shareData.exercise} ${shareData.weight}kg×${shareData.reps}回（推定1RM: ${shareData.estimated1RM}kg）達成！ #IRONLOG #筋トレ`
+      : `${shareData.exercise} ${shareData.weight}kg×${shareData.reps}回（推定1RM: ${shareData.estimated1RM}kg）を記録！ #IRONLOG #筋トレ`;
+
+    // 投稿用キャプションを事前にクリップボードへコピー
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard) {
+        await navigator.clipboard.writeText(shareText);
+      }
+    } catch {
+      // クリップボード非対応時は無視
+    }
 
     try {
       const res = await fetch(sharePreviewUrl);
@@ -371,10 +384,7 @@ export default function IronLogPage() {
       const fileName = `iron-log-${shareData.dateStr}.png`;
       const file = new File([blob], fileName, { type: "image/png" });
 
-      const shareText = shareData.isNewPR
-        ? `【自己ベスト更新！】${shareData.exercise} ${shareData.weight}kg×${shareData.reps}回（推定1RM: ${shareData.estimated1RM}kg）達成！ #IRONLOG #筋トレ`
-        : `${shareData.exercise} ${shareData.weight}kg×${shareData.reps}回（推定1RM: ${shareData.estimated1RM}kg）を記録！ #IRONLOG #筋トレ`;
-
+      // iOSのInstagram等を共有メニューに表示させるため、files単体で渡す
       if (
         typeof navigator !== "undefined" &&
         "share" in navigator &&
@@ -383,10 +393,8 @@ export default function IronLogPage() {
       ) {
         await navigator.share({
           files: [file],
-          title: "IRON LOG 記録シェア",
-          text: shareText,
         });
-        setShareStatusMsg("共有メニューを開きました");
+        setShareStatusMsg("投稿用テキストもコピーしました！そのまま貼り付けできます");
         return;
       }
 
@@ -397,7 +405,7 @@ export default function IronLogPage() {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      setShareStatusMsg("画像を端末に保存しました！");
+      setShareStatusMsg("画像を端末に保存＆投稿文をコピーしました！");
     } catch {
       setShareStatusMsg("画像を長押しして保存することもできます");
     }
@@ -1043,7 +1051,7 @@ export default function IronLogPage() {
                 <h3 className="text-sm font-black text-emerald-400">
                   {shareData.isNewPR ? "自己ベスト達成カード" : "トレーニング記録カード"}
                 </h3>
-                <p className="text-[11px] text-slate-400">X / Instagramストーリー用画像</p>
+                <p className="text-[11px] text-slate-400">Instagramストーリー / X 用画像</p>
               </div>
               <button
                 onClick={() => setShareData(null)}
@@ -1058,7 +1066,7 @@ export default function IronLogPage() {
                 <img
                   src={sharePreviewUrl}
                   alt="IRON LOG Share Card"
-                  className="w-full h-auto max-h-[52vh] object-contain mx-auto"
+                  className="w-full h-auto max-h-[50vh] object-contain mx-auto"
                 />
               </div>
             )}
@@ -1072,8 +1080,20 @@ export default function IronLogPage() {
                 onClick={handleShareOrDownload}
                 className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm tracking-wide shadow-lg shadow-emerald-500/20 transition"
               >
-                SNSにシェア / 画像を保存する
+                Instagram / SNSへ画像をシェア
               </button>
+              <a
+                href={`https://x.com/intent/tweet?text=${encodeURIComponent(
+                  shareData.isNewPR
+                    ? `【自己ベスト更新！】${shareData.exercise} ${shareData.weight}kg×${shareData.reps}回（推定1RM: ${shareData.estimated1RM}kg）達成！ #IRONLOG #筋トレ`
+                    : `${shareData.exercise} ${shareData.weight}kg×${shareData.reps}回（推定1RM: ${shareData.estimated1RM}kg）を記録！ #IRONLOG #筋トレ`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs text-center transition"
+              >
+                X (Twitter) で記録をポストする
+              </a>
             </div>
           </div>
         </div>
