@@ -20,6 +20,17 @@ interface WorkoutSet {
   dateStr: string;
 }
 
+interface TargetSuggestion {
+  mode: "weight_up" | "reps_up";
+  badge: string;
+  referenceText: string;
+  recommendedWeight: number;
+  recommendedReps: number;
+  headline: string;
+  reason: string;
+  expected1RM: number;
+}
+
 const DEFAULT_EXERCISES: ExerciseItem[] = [
   { name: "ベンチプレス", part: "胸" },
   { name: "インクラインダンベルプレス", part: "胸" },
@@ -68,22 +79,18 @@ export default function IronLogPage() {
   const [weight, setWeight] = useState<number>(60);
   const [reps, setReps] = useState<number>(10);
 
-  // カスタム種目追加UI
-  const [isAddingExercise, setIsAddingExercise] = useState(false);
-  const [newExerciseName, setNewExerciseName] = useState("");
+  const [isAddingExercise, setIsAddingExercise] = useState<boolean>(false);
+  const [newExerciseName, setNewExerciseName] = useState<string>("");
   const [newExercisePart, setNewExercisePart] = useState<BodyPart>("胸");
 
-  // グラフ表示モード
   const [chartMetric, setChartMetric] = useState<"1rm" | "weight">("1rm");
 
-  // インターバルタイマー
   const [timerPreset, setTimerPreset] = useState<number>(90);
   const [timeLeft, setTimeLeft] = useState<number>(0);
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
   const [autoTimer, setAutoTimer] = useState<boolean>(true);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
-  // 初期データ読み込み（旧バージョンデータとも互換維持）
   useEffect(() => {
     try {
       const savedRecords = localStorage.getItem(STORAGE_KEYS.RECORDS);
@@ -108,18 +115,15 @@ export default function IronLogPage() {
     }
   }, []);
 
-  // 全種目リスト
   const allExercises = useMemo(() => {
     return [...DEFAULT_EXERCISES, ...customExercises];
   }, [customExercises]);
 
-  // 部位で絞り込まれた種目リスト
   const filteredExercises = useMemo(() => {
     if (selectedPart === "すべて") return allExercises;
     return allExercises.filter((item) => item.part === selectedPart);
   }, [allExercises, selectedPart]);
 
-  // 部位タブ切り替え時に種目選択を連動
   const handleSelectPart = (part: "すべて" | BodyPart) => {
     setSelectedPart(part);
     const list = part === "すべて" ? allExercises : allExercises.filter((item) => item.part === part);
@@ -128,32 +132,27 @@ export default function IronLogPage() {
     }
   };
 
-  // 現在選択中の種目の部位を取得
   const currentExercisePart = useMemo<BodyPart>(() => {
     const found = allExercises.find((item) => item.name === selectedExercise);
     return found ? found.part : "胸";
   }, [allExercises, selectedExercise]);
 
-  // 選択中種目の過去履歴
   const exerciseRecords = useMemo(() => {
     return records
       .filter((r) => r.exercise === selectedExercise)
       .sort((a, b) => a.timestamp - b.timestamp);
   }, [records, selectedExercise]);
 
-  // 選択中種目の歴代ベスト1RM
   const best1RM = useMemo(() => {
     if (exerciseRecords.length === 0) return 0;
     return Math.max(...exerciseRecords.map((r) => r.estimated1RM));
   }, [exerciseRecords]);
 
-  // 次回目標重量・回数の自動サジェスト（漸進性過負荷ナビ）
-  const nextTargetSuggestion = useMemo(() => {
+  const nextTargetSuggestion = useMemo<TargetSuggestion | null>(() => {
     if (exerciseRecords.length === 0) {
       return null;
     }
 
-    // 直近トレーニング日の最高1RMセット、または歴代最高1RMセットを基準にする
     const latestDate = exerciseRecords[exerciseRecords.length - 1].dateStr;
     const latestDaySets = exerciseRecords.filter((r) => r.dateStr === latestDate);
     const referenceSet = latestDaySets.reduce((best, cur) =>
@@ -163,12 +162,11 @@ export default function IronLogPage() {
     const baseWeight = referenceSet.weight;
     const baseReps = referenceSet.reps;
 
-    // 10回以上できていれば重量アップ優先、10回未満なら回数アップ優先
     if (baseReps >= 10) {
       const nextWeight = Math.round((baseWeight + 2.5) * 10) / 10;
       const targetReps = Math.max(6, baseReps - 2);
       return {
-        mode: "weight_up" as const,
+        mode: "weight_up",
         badge: "重量ステップアップ推奨",
         referenceText: `直近ベスト: ${baseWeight}kg × ${baseReps}回 (1RM: ${referenceSet.estimated1RM}kg)`,
         recommendedWeight: nextWeight,
@@ -180,7 +178,7 @@ export default function IronLogPage() {
     } else {
       const targetReps = baseReps + 1;
       return {
-        mode: "reps_up" as const,
+        mode: "reps_up",
         badge: "レップ数更新推奨",
         referenceText: `直近ベスト: ${baseWeight}kg × ${baseReps}回 (1RM: ${referenceSet.estimated1RM}kg)`,
         recommendedWeight: baseWeight,
@@ -192,7 +190,6 @@ export default function IronLogPage() {
     }
   }, [exerciseRecords]);
 
-  // 種目変更時に直近重量を自動セット
   useEffect(() => {
     if (exerciseRecords.length > 0) {
       const last = exerciseRecords[exerciseRecords.length - 1];
@@ -201,7 +198,6 @@ export default function IronLogPage() {
     }
   }, [selectedExercise, exerciseRecords]);
 
-  // 通知音（Web Audio API）
   const playBeep = () => {
     try {
       const AudioContextClass =
@@ -227,11 +223,10 @@ export default function IronLogPage() {
         osc.stop(ctx.currentTime + delay + 0.18);
       });
     } catch {
-      // 音声再生非対応環境は無視
+      // ignore
     }
   };
 
-  // タイマーカウントダウン処理
   useEffect(() => {
     if (!isTimerRunning) return;
     if (timeLeft <= 0) {
@@ -255,7 +250,6 @@ export default function IronLogPage() {
     setIsTimerRunning(true);
   };
 
-  // セット記録保存
   const handleAddSet = () => {
     if (weight <= 0 || reps <= 0) return;
 
@@ -280,14 +274,12 @@ export default function IronLogPage() {
     }
   };
 
-  // セット削除
   const handleDeleteSet = (id: string) => {
     const updated = records.filter((r) => r.id !== id);
     setRecords(updated);
     localStorage.setItem(STORAGE_KEYS.RECORDS, JSON.stringify(updated));
   };
 
-  // カスタム種目追加
   const handleCreateExercise = () => {
     const trimmed = newExerciseName.trim();
     if (!trimmed) return;
@@ -311,7 +303,6 @@ export default function IronLogPage() {
     setIsAddingExercise(false);
   };
 
-  // 今日の記録＆ボリューム計算
   const todayStr = getTodayStr();
   const todayRecords = useMemo(() => {
     return records
@@ -323,7 +314,6 @@ export default function IronLogPage() {
     return todayRecords.reduce((sum, r) => sum + r.weight * r.reps, 0);
   }, [todayRecords]);
 
-  // 前回トレーニング日のボリューム
   const previousVolume = useMemo(() => {
     const pastDates = Array.from(
       new Set(records.filter((r) => r.dateStr < todayStr).map((r) => r.dateStr))
@@ -339,7 +329,6 @@ export default function IronLogPage() {
   const currentEst1RM = calc1RM(weight, reps);
   const isNewPR = currentEst1RM > 0 && currentEst1RM > best1RM;
 
-  // 日別集計データ（SVGグラフ用）
   const chartData = useMemo(() => {
     const byDate: Record<string, { max1RM: number; maxWeight: number }> = {};
     exerciseRecords.forEach((r) => {
@@ -355,7 +344,7 @@ export default function IronLogPage() {
       .sort(([d1], [d2]) => d1.localeCompare(d2))
       .slice(-10)
       .map(([date, val]) => ({
-        date: date.slice(5), // MM-DD
+        date: date.slice(5),
         value: chartMetric === "1rm" ? val.max1RM : val.maxWeight,
       }));
   }, [exerciseRecords, chartMetric]);
@@ -368,7 +357,6 @@ export default function IronLogPage() {
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 pb-24 font-sans">
-      {/* ヘッダー */}
       <header className="sticky top-0 z-20 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 py-3 flex items-center justify-between">
         <div>
           <h1 className="text-lg font-extrabold tracking-wider text-emerald-400">IRON LOG</h1>
@@ -393,7 +381,7 @@ export default function IronLogPage() {
 
       <div className="max-w-md mx-auto px-4 pt-4 space-y-4">
         {/* 部位フィルタータブ */}
-        <section className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+        <section className="flex gap-1.5 overflow-x-auto pb-1">
           {BODY_PARTS.map((part) => {
             const active = selectedPart === part;
             return (
@@ -521,7 +509,6 @@ export default function IronLogPage() {
 
         {/* 重量・回数入力＆セット記録 */}
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
-          {/* 重量 */}
           <div className="space-y-1.5">
             <div className="flex justify-between items-center">
               <label className="text-xs font-semibold text-slate-400">重量 (kg)</label>
@@ -547,7 +534,6 @@ export default function IronLogPage() {
             />
           </div>
 
-          {/* 回数 */}
           <div className="space-y-1.5">
             <div className="flex justify-between items-center">
               <label className="text-xs font-semibold text-slate-400">回数 (reps)</label>
@@ -572,7 +558,6 @@ export default function IronLogPage() {
             />
           </div>
 
-          {/* 推定1RMリアルタイムプレビュー */}
           <div className="bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 flex items-center justify-between">
             <span className="text-xs text-slate-400">今回の推定1RM</span>
             <div className="flex items-center gap-2">
@@ -585,7 +570,6 @@ export default function IronLogPage() {
             </div>
           </div>
 
-          {/* インターバルタイマー設定＆記録ボタン */}
           <div className="space-y-2 pt-1">
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-400">インターバル自動タイマー</span>
