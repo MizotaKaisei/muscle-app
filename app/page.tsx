@@ -72,7 +72,7 @@ const STORAGE_KEYS = {
 const VALID_PRO_CODES = ["IRONPRO2026", "IRONLOGPRO"];
 
 // 販売ページURL（note有料記事やStripe Payment LinkのURLに差し替え可能）
-const PRO_PURCHASE_URL = "https://note.com/";
+const PRO_PURCHASE_URL = "https://note.com/fresh_zebra1753/n/n04c3034e4d78";
 
 const FREE_CUSTOM_EXERCISE_LIMIT = 2;
 
