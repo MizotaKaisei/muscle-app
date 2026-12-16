@@ -30,6 +30,7 @@ export default function IronLogPage() {
   // 基本データ・PRO状態
   const [isPro, setIsPro] = useState(false);
   const [records, setRecords] = useState<WorkoutRecord[]>([]);
+  const [todayStr, setTodayStr] = useState<string>(""); // ← ここに追加！
   const [customExercises, setCustomExercises] = useState<ExerciseMaster[]>([]);
   const [routines, setRoutines] = useState<Routine[]>([]);
 
@@ -69,6 +70,12 @@ export default function IronLogPage() {
 
   // 初期データ読み込み
   useEffect(() => {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    setTodayStr(`${yyyy}-${mm}-${dd}`);
+    
     const savedPro = localStorage.getItem("ironlog_pro_v1");
     if (savedPro === "true") setIsPro(true);
 
@@ -142,8 +149,11 @@ export default function IronLogPage() {
   }, [allExercises, searchQuery, selectedBodyPart]);
 
   // 今日のセット履歴＆直近の前回トレーニング日の全セット履歴
+  // 今日のセット履歴＆直近の前回トレーニング日の全セット履歴
   const { todaySets, lastSessionDate, lastSessionSets, best1RM } = useMemo(() => {
-    const todayStr = new Date().toISOString().split("T")[0];
+    if (!todayStr) {
+      return { todaySets: [], lastSessionDate: null, lastSessionSets: [], best1RM: 0 };
+    }
     const exRecords = records.filter((r) => r.exerciseId === currentExercise.id);
 
     const todayList = exRecords.filter((r) => r.date === todayStr);
@@ -166,7 +176,7 @@ export default function IronLogPage() {
       lastSessionSets: prevSets,
       best1RM: max1RM,
     };
-  }, [records, currentExercise.id]);
+  }, [records, todayStr, currentExercise.id]);
 
   // 漸進性過負荷（次回目標サジェスト）計算
   const suggestedTarget = useMemo(() => {
