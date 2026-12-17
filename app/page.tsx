@@ -2,23 +2,19 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { INITIAL_EXERCISES, ExerciseMaster } from "./exercises";
+import {
+  WorkoutRecord,
+  WeightEntry,
+  SessionMeta,
+  WorkoutSummaryModal,
+  ReportView,
+} from "./AnalyticsViews";
 
 // ==========================================
 // 収益化・解除コード設定
 // ==========================================
-const PRO_PURCHASE_URL = "https://note.com/ironlog/n/n04c3034e4d78";
+const PRO_PURCHASE_URL = "https://note.com/fresh_zebra1753/n/n04c3034e4d78";
 const VALID_UNLOCK_CODES = ["IRONPRO2026", "MUSCLE980", "VIP777"];
-
-interface WorkoutRecord {
-  id: string;
-  date: string;
-  exerciseId: string;
-  exerciseName: string;
-  weight: number;
-  reps: number;
-  estimated1RM: number;
-  isPR: boolean;
-}
 
 interface Routine {
   id: string;
@@ -26,29 +22,25 @@ interface Routine {
   exerciseIds: string[];
 }
 
-// ローカルタイム（日本時間）で YYYY-MM-DD を取得するヘルパー
-const getLocalTodayStr = () => {
-  const now = new Date();
-  const yyyy = now.getFullYear();
-  const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const dd = String(now.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-};
-
 export default function IronLogPage() {
+  // 画面タブ（記録 / レポート）
+  const [activeTab, setActiveTab] = useState<"workout" | "report">("workout");
+
   // 基本データ・PRO状態
   const [isPro, setIsPro] = useState(false);
   const [records, setRecords] = useState<WorkoutRecord[]>([]);
   const [todayStr, setTodayStr] = useState<string>("");
   const [customExercises, setCustomExercises] = useState<ExerciseMaster[]>([]);
   const [routines, setRoutines] = useState<Routine[]>([]);
+  const [weightLogs, setWeightLogs] = useState<WeightEntry[]>([]);
+  const [sessionMeta, setSessionMeta] = useState<SessionMeta>({});
 
   // 選択中の種目・検索状態
   const [selectedExerciseId, setSelectedExerciseId] = useState<string>("bench-press");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedBodyPart, setSelectedBodyPart] = useState<string>("すべて");
 
-  // 入力値（直接テンキー入力に対応するため文字列でも保持）
+  // 入力値（直接テンキー入力に対応）
   const [weightInput, setWeightInput] = useState<string>("60");
   const [repsInput, setRepsInput] = useState<string>("10");
 
@@ -60,10 +52,13 @@ export default function IronLogPage() {
   const [restSeconds, setRestSeconds] = useState<number>(0);
   const [isResting, setIsResting] = useState<boolean>(false);
 
-  // トースト通知（ポップアップ廃止後の軽量通知）
+  // トースト通知
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // モーダル類
+  const [showSummaryModal, setShowSummaryModal] = useState(false);
+  const [lastFinishedMinutes, setLastFinishedMinutes] = useState<number>(30);
+
   const [showProModal, setShowProModal] = useState(false);
   const [unlockCodeInput, setUnlockCodeInput] = useState("");
   const [unlockError, setUnlockError] = useState("");
@@ -77,9 +72,13 @@ export default function IronLogPage() {
   const [customExName, setCustomExName] = useState("");
   const [customExPart, setCustomExPart] = useState<ExerciseMaster["bodyPart"]>("胸");
 
-  // 初期データ読み込み
+  // 初期データ読み込み（クライアント側のみで日付を確定）
   useEffect(() => {
-    setTodayStr(getLocalTodayStr());
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    setTodayStr(`${yyyy}-${mm}-${dd}`);
 
     const savedPro = localStorage.getItem("ironlog_pro_v1");
     if (savedPro === "true") setIsPro(true);
@@ -110,6 +109,24 @@ export default function IronLogPage() {
         console.error(e);
       }
     }
+
+    const savedWeights = localStorage.getItem("ironlog_weights_v1");
+    if (savedWeights) {
+      try {
+        setWeightLogs(JSON.parse(savedWeights));
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    const savedMeta = localStorage.getItem("ironlog_session_meta_v1");
+    if (savedMeta) {
+      try {
+        setSessionMeta(JSON.parse(savedMeta));
+      } catch (e) {
+        console.error(e);
+      }
+    }
   }, []);
 
   // レスト経過ストップウォッチのカウントアップ処理
@@ -121,7 +138,6 @@ export default function IronLogPage() {
     return () => clearInterval(timer);
   }, [isResting]);
 
-  // トースト自動消去
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => {
@@ -129,7 +145,6 @@ export default function IronLogPage() {
     }, 2800);
   };
 
-  // 全種目リスト統合
   const allExercises = useMemo(() => {
     return [...customExercises, ...INITIAL_EXERCISES];
   }, [customExercises]);
@@ -138,7 +153,6 @@ export default function IronLogPage() {
     return allExercises.find((e) => e.id === selectedExerciseId) || allExercises[0];
   }, [allExercises, selectedExerciseId]);
 
-  // 種目検索・部位フィルタリング
   const filteredExercises = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allExercises.filter((ex) => {
@@ -153,11 +167,18 @@ export default function IronLogPage() {
     });
   }, [allExercises, searchQuery, selectedBodyPart]);
 
-  // 今日のセット履歴・直近の前回トレーニング日の全セット履歴
-  const { todaySets, lastSessionDate, lastSessionSets, best1RM } = useMemo(() => {
+  // 今日のセット履歴＆直近の前回トレーニング日の全セット履歴
+  const { todaySets, allTodayRecords, lastSessionDate, lastSessionSets, best1RM } = useMemo(() => {
     if (!todayStr) {
-      return { todaySets: [], lastSessionDate: null, lastSessionSets: [], best1RM: 0 };
+      return {
+        todaySets: [],
+        allTodayRecords: [],
+        lastSessionDate: null,
+        lastSessionSets: [],
+        best1RM: 0,
+      };
     }
+    const allToday = records.filter((r) => r.date === todayStr);
     const exRecords = records.filter((r) => r.exerciseId === currentExercise.id);
 
     const todayList = exRecords.filter((r) => r.date === todayStr);
@@ -175,11 +196,12 @@ export default function IronLogPage() {
 
     return {
       todaySets: todayList,
+      allTodayRecords: allToday,
       lastSessionDate: prevDate,
       lastSessionSets: prevSets,
       best1RM: max1RM,
     };
-  }, [records, todayStr, currentExercise.id]);
+  }, [records, currentExercise.id, todayStr]);
 
   // 漸進性過負荷（次回目標サジェスト）計算
   const suggestedTarget = useMemo(() => {
@@ -199,25 +221,23 @@ export default function IronLogPage() {
       return {
         weight: topSet.weight + 2.5,
         reps: 8,
-        reason: `前回 ${topSet.weight}kg × ${topSet.reps}回 クリア → +2.5kg に挑戦！`,
+        reason: `前回 ${topSet.weight}kg×${topSet.reps}回 クリア → +2.5kg に挑戦！`,
       };
     }
     return {
       weight: topSet.weight,
       reps: topSet.reps + 1,
-      reason: `前回 ${topSet.weight}kg × ${topSet.reps}回 → まずは +1回 更新を狙おう！`,
+      reason: `前回 ${topSet.weight}kg×${topSet.reps}回 → まずは +1回 更新を狙おう！`,
     };
   }, [isPro, currentExercise, lastSessionSets]);
 
-  // 種目切り替え時の初期値セット（その日の最新セット ＞ 前回の1セット目 ＞ デフォルト値）
   const handleSelectExercise = (exId: string) => {
     setSelectedExerciseId(exId);
     const targetEx = allExercises.find((e) => e.id === exId);
     if (!targetEx) return;
 
-    const currentToday = todayStr || getLocalTodayStr();
     const exRecords = records.filter((r) => r.exerciseId === exId);
-    const todayEx = exRecords.filter((r) => r.date === currentToday);
+    const todayEx = todayStr ? exRecords.filter((r) => r.date === todayStr) : [];
 
     if (todayEx.length > 0) {
       const latest = todayEx[todayEx.length - 1];
@@ -234,7 +254,6 @@ export default function IronLogPage() {
     }
   };
 
-  // 重量・回数の増減ボタン処理
   const adjustWeight = (delta: number) => {
     const current = parseFloat(weightInput) || 0;
     const next = Math.max(0, Math.round((current + delta) * 100) / 100);
@@ -247,7 +266,7 @@ export default function IronLogPage() {
     setRepsInput(String(next));
   };
 
-  // セット記録アクション（自動値引き継ぎ・バナー緑化・レストストップウォッチ起動・ポップアップなし）
+  // セット記録アクション
   const handleRecordSet = () => {
     const w = parseFloat(weightInput);
     const r = parseInt(repsInput, 10);
@@ -257,13 +276,13 @@ export default function IronLogPage() {
       return;
     }
 
-    const currentToday = todayStr || getLocalTodayStr();
+    const activeDate = todayStr || new Date().toISOString().split("T")[0];
     const est1RM = w === 0 ? r : Math.round(w * (1 + r / 30) * 10) / 10;
     const isNewPR = est1RM > best1RM && best1RM > 0;
 
     const newRecord: WorkoutRecord = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      date: currentToday,
+      date: activeDate,
       exerciseId: currentExercise.id,
       exerciseName: currentExercise.name,
       weight: w,
@@ -275,6 +294,16 @@ export default function IronLogPage() {
     const updatedRecords = [...records, newRecord];
     setRecords(updatedRecords);
     localStorage.setItem("ironlog_records_v1", JSON.stringify(updatedRecords));
+
+    // 本日の開始時刻が未記録なら現在時刻を保存（所要時間計測用）
+    if (!sessionMeta[activeDate]?.startTime) {
+      const updatedMeta: SessionMeta = {
+        ...sessionMeta,
+        [activeDate]: { ...sessionMeta[activeDate], startTime: Date.now() },
+      };
+      setSessionMeta(updatedMeta);
+      localStorage.setItem("ironlog_session_meta_v1", JSON.stringify(updatedMeta));
+    }
 
     if (activeRoutineId && !completedInSession.includes(currentExercise.id)) {
       setCompletedInSession((prev) => [...prev, currentExercise.id]);
@@ -290,7 +319,31 @@ export default function IronLogPage() {
     }
   };
 
-  // 今日のセット削除
+  // 「終了しました」完了サマリー起動
+  const handleFinishWorkout = () => {
+    const activeDate = todayStr || new Date().toISOString().split("T")[0];
+    if (allTodayRecords.length === 0) {
+      triggerToast("⚠️ まずは1セット以上記録してから終了してください");
+      return;
+    }
+
+    const start = sessionMeta[activeDate]?.startTime;
+    const mins = start
+      ? Math.max(5, Math.round((Date.now() - start) / 60000))
+      : allTodayRecords.length * 3;
+
+    const updatedMeta: SessionMeta = {
+      ...sessionMeta,
+      [activeDate]: { ...sessionMeta[activeDate], durationMinutes: mins },
+    };
+    setSessionMeta(updatedMeta);
+    localStorage.setItem("ironlog_session_meta_v1", JSON.stringify(updatedMeta));
+
+    setIsResting(false);
+    setLastFinishedMinutes(mins);
+    setShowSummaryModal(true);
+  };
+
   const handleDeleteRecord = (id: string) => {
     const updated = records.filter((r) => r.id !== id);
     setRecords(updated);
@@ -298,7 +351,6 @@ export default function IronLogPage() {
     triggerToast("🗑️ セットを削除しました");
   };
 
-  // ルーティン保存
   const handleSaveRoutine = () => {
     if (!newRoutineName.trim()) {
       triggerToast("⚠️ ルーティン名を入力してください");
@@ -334,7 +386,6 @@ export default function IronLogPage() {
     triggerToast(`📋 ルーティン「${created.name}」を保存しました`);
   };
 
-  // ルーティン選択（呼び出し）
   const handleActivateRoutine = (routine: Routine) => {
     setActiveRoutineId(routine.id);
     setCompletedInSession([]);
@@ -344,7 +395,6 @@ export default function IronLogPage() {
     triggerToast(`🏋️ 「${routine.name}」を開始しました`);
   };
 
-  // ルーティン削除
   const handleDeleteRoutine = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     const updated = routines.filter((r) => r.id !== id);
@@ -357,7 +407,6 @@ export default function IronLogPage() {
     triggerToast("🗑️ ルーティンを削除しました");
   };
 
-  // カスタム種目追加
   const handleAddCustomExercise = () => {
     if (!customExName.trim()) {
       triggerToast("⚠️ 種目名を入力してください");
@@ -390,7 +439,17 @@ export default function IronLogPage() {
     triggerToast(`✨ オリジナル種目「${newEx.name}」を追加しました`);
   };
 
-  // PRO解除コード認証
+  const handleAddWeightLog = (w: number) => {
+    const activeDate = todayStr || new Date().toISOString().split("T")[0];
+    const filtered = weightLogs.filter((entry) => entry.date !== activeDate);
+    const updated = [...filtered, { date: activeDate, weight: w }].sort((a, b) =>
+      a.date.localeCompare(b.date)
+    );
+    setWeightLogs(updated);
+    localStorage.setItem("ironlog_weights_v1", JSON.stringify(updated));
+    triggerToast(`⚖️ 体重 ${w}kg を記録しました`);
+  };
+
   const handleUnlockPro = () => {
     const code = unlockCodeInput.trim().toUpperCase();
     if (VALID_UNLOCK_CODES.includes(code)) {
@@ -404,7 +463,6 @@ export default function IronLogPage() {
     }
   };
 
-  // レスト時間フォーマット（MM:SS）
   const formatTime = (sec: number) => {
     const m = Math.floor(sec / 60)
       .toString()
@@ -424,7 +482,7 @@ export default function IronLogPage() {
         </div>
       )}
 
-      {/* ヘッダー：左上にレスト経過ストップウォッチを常設 */}
+      {/* ヘッダー：左上にレスト経過ストップウォッチ */}
       <header className="sticky top-0 z-40 bg-zinc-950/95 backdrop-blur border-b border-zinc-800 px-4 py-3">
         <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -473,360 +531,427 @@ export default function IronLogPage() {
         </div>
       </header>
 
-      <main className="max-w-xl mx-auto px-4 pt-4 space-y-5">
-        {/* 1. マイ・ルーティンバー */}
-        <section className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5">
-          <div className="flex items-center justify-between mb-2.5">
-            <span className="text-xs font-bold text-zinc-400 tracking-wide">
-              📋 マイ・ルーティン {isPro ? "(無制限)" : `(無料枠 ${routines.length}/1)`}
-            </span>
-            <button
-              onClick={() => {
-                if (!isPro && routines.length >= 1) {
-                  setShowProModal(true);
-                } else {
-                  setNewRoutineName("");
-                  setNewRoutineSelectedIds([currentExercise.id]);
-                  setShowRoutineBuilder(true);
-                }
-              }}
-              className="text-xs font-bold text-emerald-400 hover:text-emerald-300 px-2 py-1 rounded bg-emerald-950/60 border border-emerald-700/50"
-            >
-              ＋ 新規ルーティン作成
-            </button>
-          </div>
-
-          {routines.length === 0 ? (
-            <p className="text-xs text-zinc-500">
-              「胸・三頭の日」「背中の日」など好きな名前でメニューを保存し、順番に消化できます。
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {routines.map((rt) => {
-                const isActive = rt.id === activeRoutineId;
-                return (
-                  <div
-                    key={rt.id}
-                    onClick={() => handleActivateRoutine(rt)}
-                    className={`cursor-pointer flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
-                      isActive
-                        ? "bg-emerald-600 text-white border-emerald-400 shadow"
-                        : "bg-zinc-800 text-zinc-300 border-zinc-700 hover:border-zinc-500"
-                    }`}
-                  >
-                    <span>{rt.name}</span>
-                    <span className="opacity-75">({rt.exerciseIds.length}種目)</span>
-                    <button
-                      onClick={(e) => handleDeleteRoutine(rt.id, e)}
-                      className="ml-1 text-zinc-400 hover:text-red-300"
-                      title="削除"
-                    >
-                      ×
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {activeRoutine && (
-            <div className="mt-3 pt-3 border-t border-zinc-800 space-y-1.5">
-              <div className="flex items-center justify-between text-xs text-zinc-400 mb-1">
-                <span>進行中：{activeRoutine.name}</span>
+      <main className="max-w-xl mx-auto px-4 pt-4">
+        {activeTab === "report" ? (
+          <ReportView
+            todayStr={todayStr}
+            records={records}
+            sessionMeta={sessionMeta}
+            weightLogs={weightLogs}
+            onAddWeightLog={handleAddWeightLog}
+            isPro={isPro}
+            onOpenPro={() => setShowProModal(true)}
+            onToast={triggerToast}
+          />
+        ) : (
+          <div className="space-y-5">
+            {/* 1. マイ・ルーティーンバー */}
+            <section className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5">
+              <div className="flex items-center justify-between mb-2.5">
+                <span className="text-xs font-bold text-zinc-400 tracking-wide">
+                  📋 マイ・ルーティーン {isPro ? "(無制限)" : `(無料枠 ${routines.length}/1)`}
+                </span>
                 <button
                   onClick={() => {
-                    setActiveRoutineId(null);
-                    setCompletedInSession([]);
+                    if (!isPro && routines.length >= 1) {
+                      setShowProModal(true);
+                    } else {
+                      setNewRoutineName("");
+                      setNewRoutineSelectedIds([currentExercise.id]);
+                      setShowRoutineBuilder(true);
+                    }
                   }}
-                  className="text-zinc-500 hover:text-zinc-300 underline"
+                  className="text-xs font-bold text-emerald-400 hover:text-emerald-300 px-2 py-1 rounded bg-emerald-950/60 border border-emerald-700/50"
                 >
-                  解除
+                  ＋ 新規ルーティーン作成
                 </button>
               </div>
-              <div className="grid grid-cols-1 gap-1.5">
-                {activeRoutine.exerciseIds.map((exId, idx) => {
-                  const exObj = allExercises.find((e) => e.id === exId);
-                  if (!exObj) return null;
-                  const isDone = completedInSession.includes(exId);
-                  const isCurrent = exId === currentExercise.id;
 
-                  return (
+              {routines.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  「胸・三頭の日」「背中の日」など好きな名前でメニューを保存し、順番に消化できます。
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {routines.map((rt) => {
+                    const isActive = rt.id === activeRoutineId;
+                    return (
+                      <div
+                        key={rt.id}
+                        onClick={() => handleActivateRoutine(rt)}
+                        className={`cursor-pointer flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                          isActive
+                            ? "bg-emerald-600 text-white border-emerald-400 shadow"
+                            : "bg-zinc-800 text-zinc-300 border-zinc-700 hover:border-zinc-500"
+                        }`}
+                      >
+                        <span>{rt.name}</span>
+                        <span className="opacity-75">({rt.exerciseIds.length}種目)</span>
+                        <button
+                          onClick={(e) => handleDeleteRoutine(rt.id, e)}
+                          className="ml-1 text-zinc-400 hover:text-red-300"
+                          title="削除"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* アクティブルーティーン進行バナー */}
+              {activeRoutine && (
+                <div className="mt-3 pt-3 border-t border-zinc-800 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-zinc-400 mb-1">
+                    <span>進行中：{activeRoutine.name}</span>
                     <button
-                      key={`${exId}-${idx}`}
-                      onClick={() => handleSelectExercise(exId)}
-                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left text-xs sm:text-sm font-bold border transition ${
-                        isDone
-                          ? "bg-emerald-600/25 border-emerald-500 text-emerald-300"
-                          : isCurrent
-                          ? "bg-zinc-800 border-zinc-400 text-white"
-                          : "bg-zinc-950/70 border-zinc-800 text-zinc-400 hover:bg-zinc-800/60"
-                      }`}
+                      onClick={() => {
+                        setActiveRoutineId(null);
+                        setCompletedInSession([]);
+                      }}
+                      className="text-zinc-500 hover:text-zinc-300 underline"
                     >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-black ${
+                      解除
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {activeRoutine.exerciseIds.map((exId, idx) => {
+                      const exObj = allExercises.find((e) => e.id === exId);
+                      if (!exObj) return null;
+                      const isDone = completedInSession.includes(exId);
+                      const isCurrent = exId === currentExercise.id;
+
+                      return (
+                        <button
+                          key={`${exId}-${idx}`}
+                          onClick={() => handleSelectExercise(exId)}
+                          className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left text-xs sm:text-sm font-bold border transition ${
                             isDone
-                              ? "bg-emerald-500 text-zinc-950"
-                              : "bg-zinc-800 text-zinc-400 border border-zinc-600"
+                              ? "bg-emerald-600/25 border-emerald-500 text-emerald-300"
+                              : isCurrent
+                              ? "bg-zinc-800 border-zinc-400 text-white"
+                              : "bg-zinc-950/70 border-zinc-800 text-zinc-400 hover:bg-zinc-800/60"
                           }`}
                         >
-                          {isDone ? "✓" : idx + 1}
-                        </span>
-                        <span>{exObj.name}</span>
-                      </div>
-                      <span className="text-[11px] px-2 py-0.5 rounded bg-zinc-900 text-zinc-400">
-                        {exObj.bodyPart}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* 2. 種目検索・部位フィルター */}
-        <section className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-zinc-400">
-              🔍 種目検索（種目名・部位で絞り込み）
-            </label>
-            <button
-              onClick={() => setShowCustomExModal(true)}
-              className="text-xs text-zinc-300 hover:text-white underline"
-            >
-              ＋ オリジナル種目追加
-            </button>
-          </div>
-
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="例：ベンチ、ラット、スクワット、肩..."
-            className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3.5 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
-          />
-
-          <div className="flex gap-1.5 overflow-x-auto pb-1">
-            {["すべて", "胸", "背中", "脚", "肩", "腕", "体幹"].map((part) => (
-              <button
-                key={part}
-                onClick={() => setSelectedBodyPart(part)}
-                className={`px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition ${
-                  selectedBodyPart === part
-                    ? "bg-emerald-500 text-zinc-950"
-                    : "bg-zinc-800 text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {part}
-              </button>
-            ))}
-          </div>
-
-          <select
-            value={currentExercise.id}
-            onChange={(e) => handleSelectExercise(e.target.value)}
-            className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white focus:outline-none focus:border-emerald-500"
-          >
-            {filteredExercises.length === 0 ? (
-              <option value={currentExercise.id}>該当する種目がありません</option>
-            ) : (
-              filteredExercises.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  [{ex.bodyPart}] {ex.name}
-                </option>
-              ))
-            )}
-          </select>
-        </section>
-
-        {/* 3. 前回の全セット履歴・次回目標サジェスト */}
-        <section className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 mr-2">
-                {currentExercise.bodyPart}
-              </span>
-              <h2 className="inline text-base sm:text-lg font-black text-white">
-                {currentExercise.name}
-              </h2>
-            </div>
-            <div className="text-right">
-              <div className="text-[10px] text-zinc-400">歴代ベスト1RM</div>
-              <div className="text-sm font-black text-amber-400">
-                {best1RM > 0 ? `${best1RM} kg` : "---"}
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3">
-            <div className="text-xs font-bold text-zinc-400 mb-1.5">
-              📅 前回の記録 {lastSessionDate ? `(${lastSessionDate})` : ""}
-            </div>
-            {lastSessionSets.length === 0 ? (
-              <p className="text-xs text-zinc-500">まだ過去のトレーニング履歴がありません</p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {lastSessionSets.map((s, idx) => (
-                  <span
-                    key={s.id}
-                    className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-mono text-zinc-200"
-                  >
-                    <span className="text-zinc-500 mr-1">{idx + 1}set:</span>
-                    <strong className="text-white">{s.weight}kg</strong>×{s.reps}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {suggestedTarget ? (
-            <div className="bg-emerald-950/40 border border-emerald-700/50 rounded-xl p-3 flex items-center justify-between gap-2">
-              <div>
-                <div className="text-[11px] font-bold text-emerald-400">
-                  🎯 今日狙うべきクリア目標
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-black ${
+                                isDone
+                                  ? "bg-emerald-500 text-zinc-950"
+                                  : "bg-zinc-800 text-zinc-400 border border-zinc-600"
+                              }`}
+                            >
+                              {isDone ? "✓" : idx + 1}
+                            </span>
+                            <span>{exObj.name}</span>
+                          </div>
+                          <span className="text-[11px] px-2 py-0.5 rounded bg-zinc-900 text-zinc-400">
+                            {exObj.bodyPart}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="text-sm font-black text-white mt-0.5">
-                  {suggestedTarget.weight} kg × {suggestedTarget.reps} 回
-                </div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">{suggestedTarget.reason}</div>
-              </div>
-              <button
-                onClick={() => {
-                  setWeightInput(String(suggestedTarget.weight));
-                  setRepsInput(String(suggestedTarget.reps));
-                  triggerToast("🎯 目標値を入力欄にセットしました");
-                }}
-                className="px-3 py-2 rounded-lg bg-emerald-500 text-zinc-950 text-xs font-black whitespace-nowrap hover:bg-emerald-400"
-              >
-                目標をセット
-              </button>
-            </div>
-          ) : (
-            <div
-              onClick={() => setShowProModal(true)}
-              className="cursor-pointer bg-zinc-950/80 border border-amber-500/30 rounded-xl p-3 flex items-center justify-between"
-            >
-              <div className="text-xs text-zinc-400">
-                🔒 <strong className="text-amber-300">PRO版</strong> で全種目の「次回目標重量・回数」を自動提示
-              </div>
-              <span className="text-xs font-bold text-amber-400">解放 →</span>
-            </div>
-          )}
+              )}
+            </section>
 
-          {/* 4. 重量・回数の直接テンキー入力・調整UI */}
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
-              <div className="text-xs font-bold text-zinc-400 mb-1">重量 (kg)</div>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.5"
-                value={weightInput}
-                onChange={(e) => setWeightInput(e.target.value)}
-                onFocus={(e) => e.target.select()}
-                className="w-full text-center text-2xl sm:text-3xl font-black text-white bg-zinc-900 border border-zinc-700 rounded-lg py-1.5 focus:outline-none focus:border-emerald-500"
-              />
-              <div className="grid grid-cols-4 gap-1 mt-2">
-                {[-5, -2.5, 2.5, 5].map((d) => (
-                  <button
-                    key={d}
-                    onClick={() => adjustWeight(d)}
-                    className="py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200"
-                  >
-                    {d > 0 ? `+${d}` : d}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
-              <div className="text-xs font-bold text-zinc-400 mb-1">回数 (reps)</div>
-              <input
-                type="number"
-                inputMode="numeric"
-                value={repsInput}
-                onChange={(e) => setRepsInput(e.target.value)}
-                onFocus={(e) => e.target.select()}
-                className="w-full text-center text-2xl sm:text-3xl font-black text-white bg-zinc-900 border border-zinc-700 rounded-lg py-1.5 focus:outline-none focus:border-emerald-500"
-              />
-              <div className="grid grid-cols-4 gap-1 mt-2">
-                {[-2, -1, 1, 2].map((d) => (
-                  <button
-                    key={d}
-                    onClick={() => adjustReps(d)}
-                    className="py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200"
-                  >
-                    {d > 0 ? `+${d}` : d}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <button
-            onClick={handleRecordSet}
-            className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-zinc-950 font-black text-base shadow-lg shadow-emerald-500/20 transition"
-          >
-            ＋ 次のセットを記録（{weightInput || 0}kg × {repsInput || 0}回）
-          </button>
-        </section>
-
-        {/* 5. 本日の記録一覧 */}
-        <section className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4">
-          <div className="flex items-center justify-between mb-2.5">
-            <h3 className="text-xs font-bold text-zinc-400">
-              🔥 本日のセット履歴（{currentExercise.name}）
-            </h3>
-            <span className="text-xs font-bold text-emerald-400">
-              計 {todaySets.length} セット
-            </span>
-          </div>
-
-          {todaySets.length === 0 ? (
-            <p className="text-xs text-zinc-500 py-2">
-              まだ今日の記録はありません。上のボタンから1セット目を記録しましょう！
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {todaySets.map((set, index) => (
-                <div
-                  key={set.id}
-                  className="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5"
+            {/* 2. 種目検索＆部位フィルター */}
+            <section className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-zinc-400">
+                  🔍 種目検索（種目名・部位で絞り込み）
+                </label>
+                <button
+                  onClick={() => setShowCustomExModal(true)}
+                  className="text-xs text-zinc-300 hover:text-white underline"
                 >
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs font-black text-zinc-500">SET {index + 1}</span>
-                    <span className="text-sm font-black text-white">
-                      {set.weight} kg × {set.reps} 回
-                    </span>
-                    {set.isPR && (
-                      <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-black">
-                        PR更新
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs text-zinc-400">1RM: {set.estimated1RM}kg</span>
-                    <button
-                      onClick={() => handleDeleteRecord(set.id)}
-                      className="text-xs text-zinc-500 hover:text-red-400"
-                    >
-                      削除
-                    </button>
+                  ＋ オリジナル種目追加
+                </button>
+              </div>
+
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="例：ベンチ、ラット、スクワット、胸..."
+                className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3.5 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
+              />
+
+              <div className="flex gap-1.5 overflow-x-auto pb-1">
+                {["すべて", "胸", "背中", "脚", "肩", "腕", "体幹"].map((part) => (
+                  <button
+                    key={part}
+                    onClick={() => setSelectedBodyPart(part)}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition ${
+                      selectedBodyPart === part
+                        ? "bg-emerald-500 text-zinc-950"
+                        : "bg-zinc-800 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {part}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                value={currentExercise.id}
+                onChange={(e) => handleSelectExercise(e.target.value)}
+                className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white focus:outline-none focus:border-emerald-500"
+              >
+                {filteredExercises.length === 0 ? (
+                  <option value={currentExercise.id}>該当する種目がありません</option>
+                ) : (
+                  filteredExercises.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      [{ex.bodyPart}] {ex.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </section>
+
+            {/* 3. 前回の全セット履歴＆次回目標サジェスト＆テンキー入力 */}
+            <section className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 mr-2">
+                    {currentExercise.bodyPart}
+                  </span>
+                  <h2 className="inline text-base sm:text-lg font-black text-white">
+                    {currentExercise.name}
+                  </h2>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] text-zinc-400">歴代ベスト1RM</div>
+                  <div className="text-sm font-black text-amber-400">
+                    {best1RM > 0 ? `${best1RM} kg` : "---"}
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-        </section>
+              </div>
+
+              {/* 前回の全セット履歴表示 */}
+              <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3">
+                <div className="text-xs font-bold text-zinc-400 mb-1.5">
+                  📅 前回の記録 {lastSessionDate ? `(${lastSessionDate})` : ""}
+                </div>
+                {lastSessionSets.length === 0 ? (
+                  <p className="text-xs text-zinc-500">まだ過去のトレーニング履歴がありません</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {lastSessionSets.map((s, idx) => (
+                      <span
+                        key={s.id}
+                        className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-mono text-zinc-200"
+                      >
+                        <span className="text-zinc-500 mr-1">{idx + 1}set:</span>
+                        <strong className="text-white">{s.weight}kg</strong>×{s.reps}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 次回目標サジェスト */}
+              {suggestedTarget ? (
+                <div className="bg-emerald-950/40 border border-emerald-700/50 rounded-xl p-3 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-bold text-emerald-400">
+                      🎯 今日狙うべきクリア目標
+                    </div>
+                    <div className="text-sm font-black text-white mt-0.5">
+                      {suggestedTarget.weight} kg × {suggestedTarget.reps} 回
+                    </div>
+                    <div className="text-[11px] text-zinc-400 mt-0.5">{suggestedTarget.reason}</div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setWeightInput(String(suggestedTarget.weight));
+                      setRepsInput(String(suggestedTarget.reps));
+                      triggerToast("🎯 目標値を入力欄にセットしました");
+                    }}
+                    className="px-3 py-2 rounded-lg bg-emerald-500 text-zinc-950 text-xs font-black whitespace-nowrap hover:bg-emerald-400"
+                  >
+                    目標をセット
+                  </button>
+                </div>
+              ) : (
+                <div
+                  onClick={() => setShowProModal(true)}
+                  className="cursor-pointer bg-zinc-950/80 border border-amber-500/30 rounded-xl p-3 flex items-center justify-between"
+                >
+                  <div className="text-xs text-zinc-400">
+                    🔒 <strong className="text-amber-300">PRO版</strong> で全種目の「次回目標重量・回数」を自動提案
+                  </div>
+                  <span className="text-xs font-bold text-amber-400">解放 →</span>
+                </div>
+              )}
+
+              {/* 重量・回数の直接テンキー入力 */}
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
+                  <div className="text-xs font-bold text-zinc-400 mb-1">重量 (kg)</div>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.5"
+                    value={weightInput}
+                    onChange={(e) => setWeightInput(e.target.value)}
+                    onFocus={(e) => e.target.select()}
+                    className="w-full text-center text-2xl sm:text-3xl font-black text-white bg-zinc-900 border border-zinc-700 rounded-lg py-1.5 focus:outline-none focus:border-emerald-500"
+                  />
+                  <div className="grid grid-cols-4 gap-1 mt-2">
+                    {[-5, -2.5, 2.5, 5].map((d) => (
+                      <button
+                        key={d}
+                        onClick={() => adjustWeight(d)}
+                        className="py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200"
+                      >
+                        {d > 0 ? `+${d}` : d}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
+                  <div className="text-xs font-bold text-zinc-400 mb-1">回数 (reps)</div>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={repsInput}
+                    onChange={(e) => setRepsInput(e.target.value)}
+                    onFocus={(e) => e.target.select()}
+                    className="w-full text-center text-2xl sm:text-3xl font-black text-white bg-zinc-900 border border-zinc-700 rounded-lg py-1.5 focus:outline-none focus:border-emerald-500"
+                  />
+                  <div className="grid grid-cols-4 gap-1 mt-2">
+                    {[-2, -1, 1, 2].map((d) => (
+                      <button
+                        key={d}
+                        onClick={() => adjustReps(d)}
+                        className="py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200"
+                      >
+                        {d > 0 ? `+${d}` : d}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={handleRecordSet}
+                className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-zinc-950 font-black text-base shadow-lg shadow-emerald-500/20 transition"
+              >
+                ＋ 次のセットを記録（{weightInput || 0}kg × {repsInput || 0}回）
+              </button>
+            </section>
+
+            {/* 4. 本日の記録一覧＆「終了しました」ボタン */}
+            <section className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold text-zinc-400">
+                  🔥 本日のセット履歴（{currentExercise.name}）
+                </h3>
+                <span className="text-xs font-bold text-emerald-400">
+                  計 {todaySets.length} セット（本日全種目 {allTodayRecords.length} セット）
+                </span>
+              </div>
+
+              {todaySets.length === 0 ? (
+                <p className="text-xs text-zinc-500 py-1">
+                  まだこの種目の今日の記録はありません。
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {todaySets.map((set, index) => (
+                    <div
+                      key={set.id}
+                      className="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="text-xs font-black text-zinc-500">SET {index + 1}</span>
+                        <span className="text-sm font-black text-white">
+                          {set.weight} kg × {set.reps} 回
+                        </span>
+                        {set.isPR && (
+                          <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-black">
+                            PR更新
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="text-xs text-zinc-400">1RM: {set.estimated1RM}kg</span>
+                        <button
+                          onClick={() => handleDeleteRecord(set.id)}
+                          className="text-xs text-zinc-500 hover:text-red-400"
+                        >
+                          削除
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* 終了しましたボタン（完了サマリー＆LIFETIME IRON＆筋肉ヒートマップへ） */}
+              <button
+                onClick={handleFinishWorkout}
+                className="w-full py-3.5 rounded-xl bg-zinc-100 hover:bg-white text-zinc-950 font-black text-sm tracking-wide shadow transition flex items-center justify-center gap-2"
+              >
+                <span>🏁 終了しました（完了サマリー・筋肉図を見る）</span>
+              </button>
+            </section>
+          </div>
+        )}
       </main>
+
+      {/* 下部タブナビゲーションバー */}
+      <nav className="fixed bottom-0 inset-x-0 z-40 bg-zinc-950/95 backdrop-blur border-t border-zinc-800">
+        <div className="max-w-xl mx-auto grid grid-cols-2">
+          <button
+            onClick={() => setActiveTab("workout")}
+            className={`py-3 flex flex-col items-center justify-center text-xs font-black transition ${
+              activeTab === "workout" ? "text-emerald-400" : "text-zinc-500 hover:text-zinc-300"
+            }`}
+          >
+            <span className="text-base mb-0.5">🏋️</span>
+            <span>記録・ルーティン</span>
+          </button>
+          <button
+            onClick={() => setActiveTab("report")}
+            className={`py-3 flex flex-col items-center justify-center text-xs font-black transition ${
+              activeTab === "report" ? "text-emerald-400" : "text-zinc-500 hover:text-zinc-300"
+            }`}
+          >
+            <span className="text-base mb-0.5">📊</span>
+            <span>レポート・カレンダー</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* 完了サマリーモーダル */}
+      {showSummaryModal && (
+        <WorkoutSummaryModal
+          todayStr={todayStr}
+          records={records}
+          allExercises={allExercises}
+          durationMinutes={lastFinishedMinutes}
+          isPro={isPro}
+          onClose={() => setShowSummaryModal(false)}
+          onOpenPro={() => {
+            setShowSummaryModal(false);
+            setShowProModal(true);
+          }}
+          onToast={triggerToast}
+        />
+      )}
 
       {/* ルーティン作成モーダル */}
       {showRoutineBuilder && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="bg-zinc-900 border border-zinc-700 rounded-2xl max-w-md w-full p-5 space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-white">📋 新しいルーティンを作成</h3>
+              <h3 className="text-base font-black text-white">📋 新しいルーティーンを作成</h3>
               <button
                 onClick={() => setShowRoutineBuilder(false)}
                 className="text-zinc-400 hover:text-white text-lg"
@@ -837,7 +962,7 @@ export default function IronLogPage() {
 
             <div>
               <label className="block text-xs font-bold text-zinc-400 mb-1">
-                ルーティン名（自由に入力）
+                ルーティーン名（自由に入力）
               </label>
               <input
                 type="text"
@@ -897,7 +1022,7 @@ export default function IronLogPage() {
               onClick={handleSaveRoutine}
               className="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 font-black text-sm hover:bg-emerald-400"
             >
-              この内容でルーティンを保存
+              この内容でルーティーンを保存
             </button>
           </div>
         </div>
@@ -965,10 +1090,11 @@ export default function IronLogPage() {
             </div>
 
             <ul className="text-xs sm:text-sm text-zinc-200 space-y-2 bg-zinc-950 p-3.5 rounded-xl border border-zinc-800">
-              <li>✅ 全60種目以上で「次回狙うべき重量・回数」を自動サジェスト</li>
-              <li>✅ マイ・ルーティン保存が無制限（胸・背中・脚など分割法対応）</li>
+              <li>✅ 全50種目以上で「次回狙うべき重量・回数」を自動サジェスト</li>
+              <li>✅ マイ・ルーティーン保存が無制限（胸・背中・脚など分割法対応）</li>
               <li>✅ オリジナル種目の追加が無制限</li>
-              <li>✅ 次期アプデの「全期間レポート・体重グラフ・限定ゴールドカード」も追加料金なしで解放</li>
+              <li>✅ 1週間平均チャート・全期間の体重推移グラフ＆過去カレンダー解放</li>
+              <li>✅ 完了サマリーの「PRO限定ゴールドカード枠」解放</li>
             </ul>
 
             <a
