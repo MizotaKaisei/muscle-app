@@ -26,11 +26,20 @@ interface Routine {
   exerciseIds: string[];
 }
 
+// ローカルタイム（日本時間）で YYYY-MM-DD を取得するヘルパー
+const getLocalTodayStr = () => {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+};
+
 export default function IronLogPage() {
   // 基本データ・PRO状態
   const [isPro, setIsPro] = useState(false);
   const [records, setRecords] = useState<WorkoutRecord[]>([]);
-  const [todayStr, setTodayStr] = useState<string>(""); // ← ここに追加！
+  const [todayStr, setTodayStr] = useState<string>("");
   const [customExercises, setCustomExercises] = useState<ExerciseMaster[]>([]);
   const [routines, setRoutines] = useState<Routine[]>([]);
 
@@ -70,12 +79,8 @@ export default function IronLogPage() {
 
   // 初期データ読み込み
   useEffect(() => {
-    const now = new Date();
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, "0");
-    const dd = String(now.getDate()).padStart(2, "0");
-    setTodayStr(`${yyyy}-${mm}-${dd}`);
-    
+    setTodayStr(getLocalTodayStr());
+
     const savedPro = localStorage.getItem("ironlog_pro_v1");
     if (savedPro === "true") setIsPro(true);
 
@@ -133,7 +138,7 @@ export default function IronLogPage() {
     return allExercises.find((e) => e.id === selectedExerciseId) || allExercises[0];
   }, [allExercises, selectedExerciseId]);
 
-  // 種目検索＆部位フィルタリング
+  // 種目検索・部位フィルタリング
   const filteredExercises = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allExercises.filter((ex) => {
@@ -148,8 +153,7 @@ export default function IronLogPage() {
     });
   }, [allExercises, searchQuery, selectedBodyPart]);
 
-  // 今日のセット履歴＆直近の前回トレーニング日の全セット履歴
-  // 今日のセット履歴＆直近の前回トレーニング日の全セット履歴
+  // 今日のセット履歴・直近の前回トレーニング日の全セット履歴
   const { todaySets, lastSessionDate, lastSessionSets, best1RM } = useMemo(() => {
     if (!todayStr) {
       return { todaySets: [], lastSessionDate: null, lastSessionSets: [], best1RM: 0 };
@@ -162,7 +166,6 @@ export default function IronLogPage() {
     let prevDate: string | null = null;
     let prevSets: WorkoutRecord[] = [];
     if (pastList.length > 0) {
-      // 最新の日付を取得
       const sortedDates = Array.from(new Set(pastList.map((r) => r.date))).sort().reverse();
       prevDate = sortedDates[0];
       prevSets = pastList.filter((r) => r.date === prevDate);
@@ -191,19 +194,18 @@ export default function IronLogPage() {
       };
     }
 
-    // 前回のベストセット（重量×回数で最も負荷が高いもの）を基準にする
     const topSet = [...lastSessionSets].sort((a, b) => b.estimated1RM - a.estimated1RM)[0];
     if (topSet.reps >= 10) {
       return {
         weight: topSet.weight + 2.5,
         reps: 8,
-        reason: `前回 ${topSet.weight}kg×${topSet.reps}回 クリア → +2.5kg に挑戦！`,
+        reason: `前回 ${topSet.weight}kg × ${topSet.reps}回 クリア → +2.5kg に挑戦！`,
       };
     }
     return {
       weight: topSet.weight,
       reps: topSet.reps + 1,
-      reason: `前回 ${topSet.weight}kg×${topSet.reps}回 → まずは +1回 更新を狙おう！`,
+      reason: `前回 ${topSet.weight}kg × ${topSet.reps}回 → まずは +1回 更新を狙おう！`,
     };
   }, [isPro, currentExercise, lastSessionSets]);
 
@@ -213,9 +215,9 @@ export default function IronLogPage() {
     const targetEx = allExercises.find((e) => e.id === exId);
     if (!targetEx) return;
 
-    const todayStr = new Date().toISOString().split("T")[0];
+    const currentToday = todayStr || getLocalTodayStr();
     const exRecords = records.filter((r) => r.exerciseId === exId);
-    const todayEx = exRecords.filter((r) => r.date === todayStr);
+    const todayEx = exRecords.filter((r) => r.date === currentToday);
 
     if (todayEx.length > 0) {
       const latest = todayEx[todayEx.length - 1];
@@ -255,13 +257,13 @@ export default function IronLogPage() {
       return;
     }
 
-    const todayStr = new Date().toISOString().split("T")[0];
+    const currentToday = todayStr || getLocalTodayStr();
     const est1RM = w === 0 ? r : Math.round(w * (1 + r / 30) * 10) / 10;
     const isNewPR = est1RM > best1RM && best1RM > 0;
 
     const newRecord: WorkoutRecord = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      date: todayStr,
+      date: currentToday,
       exerciseId: currentExercise.id,
       exerciseName: currentExercise.name,
       weight: w,
@@ -274,16 +276,13 @@ export default function IronLogPage() {
     setRecords(updatedRecords);
     localStorage.setItem("ironlog_records_v1", JSON.stringify(updatedRecords));
 
-    // アクティブルーティン内の種目なら完了緑化リストに追加
     if (activeRoutineId && !completedInSession.includes(currentExercise.id)) {
       setCompletedInSession((prev) => [...prev, currentExercise.id]);
     }
 
-    // 左上のレストストップウォッチを0秒から自動スタート
     setRestSeconds(0);
     setIsResting(true);
 
-    // 入力値はそのまま維持されるため、次のセットも1タップで連続記録可能
     if (isNewPR) {
       triggerToast(`🔥 自己ベスト更新！ ${w}kg × ${r}回（推定1RM: ${est1RM}kg）`);
     } else {
@@ -325,7 +324,6 @@ export default function IronLogPage() {
     setRoutines(updated);
     localStorage.setItem("ironlog_routines_v1", JSON.stringify(updated));
 
-    // 作成したルーティンを即アクティブ化
     setActiveRoutineId(created.id);
     setCompletedInSession([]);
     handleSelectExercise(created.exerciseIds[0]);
@@ -419,7 +417,7 @@ export default function IronLogPage() {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 pb-28 font-sans">
-      {/* トースト通知（画面下部に邪魔にならず表示） */}
+      {/* トースト通知 */}
       {toastMessage && (
         <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 bg-emerald-600 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-full shadow-lg border border-emerald-400/40 whitespace-nowrap">
           {toastMessage}
@@ -429,7 +427,6 @@ export default function IronLogPage() {
       {/* ヘッダー：左上にレスト経過ストップウォッチを常設 */}
       <header className="sticky top-0 z-40 bg-zinc-950/95 backdrop-blur border-b border-zinc-800 px-4 py-3">
         <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
-          {/* 左上：レスト経過ストップウォッチ */}
           <div className="flex items-center gap-2">
             <button
               onClick={() => {
@@ -453,14 +450,12 @@ export default function IronLogPage() {
             </button>
           </div>
 
-          {/* 中央タイトル */}
           <div className="text-center">
             <h1 className="text-base sm:text-lg font-black tracking-wider text-white">
               IRON <span className="text-emerald-400">LOG</span>
             </h1>
           </div>
 
-          {/* 右上：PROバッジ / 解放ボタン */}
           <div>
             {isPro ? (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/50 text-amber-300 text-xs font-bold">
@@ -479,11 +474,11 @@ export default function IronLogPage() {
       </header>
 
       <main className="max-w-xl mx-auto px-4 pt-4 space-y-5">
-        {/* 1. マイ・ルーティーンバー */}
+        {/* 1. マイ・ルーティンバー */}
         <section className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5">
           <div className="flex items-center justify-between mb-2.5">
             <span className="text-xs font-bold text-zinc-400 tracking-wide">
-              📋 マイ・ルーティーン {isPro ? "(無制限)" : `(無料枠 ${routines.length}/1)`}
+              📋 マイ・ルーティン {isPro ? "(無制限)" : `(無料枠 ${routines.length}/1)`}
             </span>
             <button
               onClick={() => {
@@ -497,7 +492,7 @@ export default function IronLogPage() {
               }}
               className="text-xs font-bold text-emerald-400 hover:text-emerald-300 px-2 py-1 rounded bg-emerald-950/60 border border-emerald-700/50"
             >
-              ＋ 新規ルーティーン作成
+              ＋ 新規ルーティン作成
             </button>
           </div>
 
@@ -534,7 +529,6 @@ export default function IronLogPage() {
             </div>
           )}
 
-          {/* アクティブルーティーン進行バナー（記録すると緑化してチェックが入る） */}
           {activeRoutine && (
             <div className="mt-3 pt-3 border-t border-zinc-800 space-y-1.5">
               <div className="flex items-center justify-between text-xs text-zinc-400 mb-1">
@@ -591,7 +585,7 @@ export default function IronLogPage() {
           )}
         </section>
 
-        {/* 2. 種目検索＆部位フィルター */}
+        {/* 2. 種目検索・部位フィルター */}
         <section className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 space-y-2.5">
           <div className="flex items-center justify-between">
             <label className="text-xs font-bold text-zinc-400">
@@ -609,11 +603,10 @@ export default function IronLogPage() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="例：ベンチ、ラット、スクワット、胸..."
+            placeholder="例：ベンチ、ラット、スクワット、肩..."
             className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3.5 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
           />
 
-          {/* 部位クイックタブ */}
           <div className="flex gap-1.5 overflow-x-auto pb-1">
             {["すべて", "胸", "背中", "脚", "肩", "腕", "体幹"].map((part) => (
               <button
@@ -630,7 +623,6 @@ export default function IronLogPage() {
             ))}
           </div>
 
-          {/* 絞り込み済み種目プルダウン */}
           <select
             value={currentExercise.id}
             onChange={(e) => handleSelectExercise(e.target.value)}
@@ -648,7 +640,7 @@ export default function IronLogPage() {
           </select>
         </section>
 
-        {/* 3. 前回の全セット履歴＆次回目標サジェスト */}
+        {/* 3. 前回の全セット履歴・次回目標サジェスト */}
         <section className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
@@ -667,7 +659,6 @@ export default function IronLogPage() {
             </div>
           </div>
 
-          {/* 前回の全セット履歴表示 */}
           <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3">
             <div className="text-xs font-bold text-zinc-400 mb-1.5">
               📅 前回の記録 {lastSessionDate ? `(${lastSessionDate})` : ""}
@@ -689,7 +680,6 @@ export default function IronLogPage() {
             )}
           </div>
 
-          {/* 次回目標サジェスト（漸進性過負荷ナビ） */}
           {suggestedTarget ? (
             <div className="bg-emerald-950/40 border border-emerald-700/50 rounded-xl p-3 flex items-center justify-between gap-2">
               <div>
@@ -718,15 +708,14 @@ export default function IronLogPage() {
               className="cursor-pointer bg-zinc-950/80 border border-amber-500/30 rounded-xl p-3 flex items-center justify-between"
             >
               <div className="text-xs text-zinc-400">
-                🔒 <strong className="text-amber-300">PRO版</strong> で全種目の「次回目標重量・回数」を自動提案
+                🔒 <strong className="text-amber-300">PRO版</strong> で全種目の「次回目標重量・回数」を自動提示
               </div>
               <span className="text-xs font-bold text-amber-400">解放 →</span>
             </div>
           )}
 
-          {/* 4. 重量・回数の直接テンキー入力＆調整UI */}
+          {/* 4. 重量・回数の直接テンキー入力・調整UI */}
           <div className="grid grid-cols-2 gap-3 pt-1">
-            {/* 重量入力 */}
             <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
               <div className="text-xs font-bold text-zinc-400 mb-1">重量 (kg)</div>
               <input
@@ -751,7 +740,6 @@ export default function IronLogPage() {
               </div>
             </div>
 
-            {/* 回数入力 */}
             <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
               <div className="text-xs font-bold text-zinc-400 mb-1">回数 (reps)</div>
               <input
@@ -776,7 +764,6 @@ export default function IronLogPage() {
             </div>
           </div>
 
-          {/* 次のセットを記録ボタン（押すと自動コピー・ルーティン緑化・レスト計測開始） */}
           <button
             onClick={handleRecordSet}
             className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-zinc-950 font-black text-base shadow-lg shadow-emerald-500/20 transition"
@@ -839,7 +826,7 @@ export default function IronLogPage() {
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="bg-zinc-900 border border-zinc-700 rounded-2xl max-w-md w-full p-5 space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-white">📋 新しいルーティーンを作成</h3>
+              <h3 className="text-base font-black text-white">📋 新しいルーティンを作成</h3>
               <button
                 onClick={() => setShowRoutineBuilder(false)}
                 className="text-zinc-400 hover:text-white text-lg"
@@ -850,7 +837,7 @@ export default function IronLogPage() {
 
             <div>
               <label className="block text-xs font-bold text-zinc-400 mb-1">
-                ルーティーン名（自由に入力）
+                ルーティン名（自由に入力）
               </label>
               <input
                 type="text"
@@ -910,7 +897,7 @@ export default function IronLogPage() {
               onClick={handleSaveRoutine}
               className="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 font-black text-sm hover:bg-emerald-400"
             >
-              この内容でルーティーンを保存
+              この内容でルーティンを保存
             </button>
           </div>
         </div>
@@ -979,7 +966,7 @@ export default function IronLogPage() {
 
             <ul className="text-xs sm:text-sm text-zinc-200 space-y-2 bg-zinc-950 p-3.5 rounded-xl border border-zinc-800">
               <li>✅ 全60種目以上で「次回狙うべき重量・回数」を自動サジェスト</li>
-              <li>✅ マイ・ルーティーン保存が無制限（胸・背中・脚など分割法対応）</li>
+              <li>✅ マイ・ルーティン保存が無制限（胸・背中・脚など分割法対応）</li>
               <li>✅ オリジナル種目の追加が無制限</li>
               <li>✅ 次期アプデの「全期間レポート・体重グラフ・限定ゴールドカード」も追加料金なしで解放</li>
             </ul>
