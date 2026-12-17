@@ -13,7 +13,7 @@ import {
 // ==========================================
 // 収益化・解除コード設定
 // ==========================================
-const PRO_PURCHASE_URL = "https://note.com/fresh_zebra1753/n/n04c3034e4d78";
+const PRO_PURCHASE_URL = "https://note.com/ironlog/n/n04c3034e4d78";
 const VALID_UNLOCK_CODES = ["IRONPRO2026", "MUSCLE980", "VIP777"];
 
 interface Routine {
