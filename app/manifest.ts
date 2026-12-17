@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-
+export const dynamic = "force-static";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "IRON LOG - 筋トレ記録＆1RM管理",
